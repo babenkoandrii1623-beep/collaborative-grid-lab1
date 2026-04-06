@@ -1,0 +1,29 @@
+/* Контейнер для сітки */
+#grid-container {
+    display: grid;
+    /* Кожна клітинка по 15 пікселів */
+    grid-template-columns: repeat(100, 15px);
+    gap: 1px;
+    background-color: #ccc;
+    padding: 10px;
+}
+
+/* Базовий вигляд клітинки */
+.cell {
+    width: 15px;
+    height: 15px;
+    background-color: white;
+    border: 1px solid #eee;
+    cursor: pointer;
+    padding: 0;
+}
+
+/* Колір клітинки, коли вона активована сервером */
+.cell.active {
+    background-color: #3498db; /* Синій колір */
+}
+
+/* Ефект при наведенні */
+.cell:hover {
+    background-color: #f0f0f0;
+}
