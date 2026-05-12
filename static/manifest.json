@@ -1,0 +1,21 @@
+{
+  "name": "Collaborative Grid",
+  "short_name": "Grid",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f4f6f8",
+  "theme_color": "#1d9c5f",
+  "description": "Застосунок для спільного редагування сітки",
+  "icons": [
+    {
+      "src": "/static/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "/static/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}

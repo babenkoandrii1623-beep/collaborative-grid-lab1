@@ -2,18 +2,93 @@
 <html lang="uk">
 <head>
     <meta charset="UTF-8">
-    <title>Collaborative Grid</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Collaborative Grid PWA</title>
+    
+    <!-- Підключення Web App Manifest (Етап 2) -->
+    <link rel="manifest" href="{{ url_for('static', filename='manifest.json') }}">
+    
+    <!-- Налаштування кольорів та іконок для мобільних пристроїв -->
+    <meta name="theme-color" content="#1d9c5f">
+    <link rel="apple-touch-icon" href="{{ url_for('static', filename='icon-192.png') }}">
+
     <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}">
+    
+    <!-- Підключення Socket.IO -->
     <script src="https://cdn.socket.io/4.7.2/socket.io.min.js"></script>
+    
     <style>
-        #stats-panel { display: flex; gap: 20px; background: #f4f4f4; padding: 15px; margin-bottom: 20px; font-family: sans-serif; border-bottom: 2px solid #ccc; }
+        body { font-family: sans-serif; padding: 20px; max-width: 1200px; margin: 0 auto; }
+        
+        /* Панель стану PWA (Етап 6) */
+        #pwa-info {
+            background: #e9ecef;
+            padding: 15px;
+            border-radius: 8px;
+            margin-bottom: 20px;
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 10px;
+            border: 1px solid #dee2e6;
+        }
+        .info-item { font-size: 0.9em; }
+        .info-label { font-weight: bold; color: #495057; }
+        .status-val { font-weight: bold; }
+
+        /* Панель статистики */
+        #stats-panel { 
+            display: flex; 
+            gap: 20px; 
+            background: #f8f9fa; 
+            padding: 15px; 
+            margin-bottom: 20px; 
+            border-radius: 8px;
+            border: 1px solid #ced4da; 
+        }
         .stat-val { font-weight: bold; color: #007bff; }
-        button#fill-btn { margin-bottom: 10px; padding: 10px; cursor: pointer; background: #28a745; color: white; border: none; border-radius: 4px; }
+
+        /* Кнопки керування */
+        .controls { margin-bottom: 20px; display: flex; gap: 10px; flex-wrap: wrap; }
+        button { 
+            padding: 10px 20px; 
+            cursor: pointer; 
+            border: none; 
+            border-radius: 4px; 
+            font-weight: bold;
+            transition: opacity 0.2s;
+        }
+        button:active { opacity: 0.8; }
+        
+        #fill-btn { background: #28a745; color: white; }
+        #push-btn { background: #007bff; color: white; }
+        #push-btn:disabled { background: #6c757d; cursor: not-allowed; }
+
+        /* Сітка */
+        #grid-container { display: grid; gap: 1px; background-color: #ddd; border: 1px solid #ccc; }
+        .cell { width: 15px; height: 15px; background-color: white; border: none; padding: 0; }
+        .cell.active { background-color: #28a745; }
     </style>
 </head>
 <body>
-    <h1>Collaborative Grid</h1>
+    <h1>Collaborative Grid PWA</h1>
     
+    <!-- Панель моніторингу стану PWA (Етап 6) -->
+    <div id="pwa-info">
+        <div class="info-item">
+            <span class="info-label">SW Status:</span> 
+            <span id="sw-state" class="status-val">Перевірка...</span>
+        </div>
+        <div class="info-item">
+            <span class="info-label">Мережа:</span> 
+            <span id="network-status" class="status-val">Online</span>
+        </div>
+        <div class="info-item">
+            <span class="info-label">Push-підписка:</span> 
+            <span id="push-state" class="status-val">Невідомо</span>
+        </div>
+    </div>
+    
+    <!-- Панель статистики -->
     <div id="stats-panel">
         <div>Всього: <span id="stat-total" class="stat-val">0</span></div>
         <div>Активні: <span id="stat-filled" class="stat-val">0</span></div>
@@ -21,7 +96,13 @@
         <div>Ентропія: <span id="stat-entropy" class="stat-val">0.0000</span></div>
     </div>
 
-    <button id="fill-btn">Заповнити все поле</button>
+    <!-- Керування -->
+    <div class="controls">
+        <button id="fill-btn">Заповнити все поле</button>
+        <!-- Кнопка для майбутнього Етапу 7 -->
+        <button id="push-btn">Увімкнути сповіщення</button>
+    </div>
+
     <div id="grid-container"></div>
 
     <script src="{{ url_for('static', filename='app.js') }}"></script>
