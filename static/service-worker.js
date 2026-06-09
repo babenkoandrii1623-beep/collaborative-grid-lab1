@@ -1,5 +1,5 @@
 // Оновлюємо версію для перевірки (Етап 5)
-const CACHE_NAME = "grid-shell-v3"; 
+const CACHE_NAME = "grid-shell-v4";
 
 const APP_SHELL = [
     "/",
@@ -39,6 +39,12 @@ self.addEventListener("message", (event) => {
 });
 
 self.addEventListener("fetch", (event) => {
+    const requestUrl = new URL(event.request.url);
+    if (event.request.method !== "GET" || requestUrl.pathname.startsWith("/api/")) {
+        event.respondWith(fetch(event.request));
+        return;
+    }
+
     event.respondWith(
         caches.match(event.request).then((response) => response || fetch(event.request))
     );

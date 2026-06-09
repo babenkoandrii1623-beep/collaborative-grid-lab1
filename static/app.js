@@ -1,92 +1,202 @@
-// --- 1. НАЛАШТУВАННЯ ТА ПІДКЛЮЧЕННЯ ---
 const socket = io();
-const gridContainer = document.getElementById('grid-container');
-const totalCells = 6000; // Кількість клітинок з вашої роботи
-const rows = 60; 
+const gridContainer = document.getElementById("grid-container");
+const totalCells = 6000;
+const rows = 60;
 const cols = 100;
 
-// Функція для створення сітки при завантаженні (щоб вона не зникала)
+const exportStartBtn = document.getElementById("export-start-btn");
+const exportRefreshBtn = document.getElementById("export-refresh-btn");
+const exportDownloadLink = document.getElementById("export-download-link");
+const exportStatusNode = document.getElementById("export-status");
+const exportTaskIdNode = document.getElementById("export-task-id");
+const exportUpdatedAtNode = document.getElementById("export-updated-at");
+const exportArtifactNode = document.getElementById("export-artifact");
+const exportMessageNode = document.getElementById("export-message");
+
+const exportStates = new Set(["PENDING", "STARTED", "SUCCESS", "FAILURE", "RETRY"]);
+let currentExportStatusUrl = null;
+
 function createGrid() {
-    gridContainer.innerHTML = ''; // Очищуємо перед створенням
+    gridContainer.innerHTML = "";
     gridContainer.style.gridTemplateColumns = `repeat(${cols}, 15px)`;
-    
-    for (let i = 0; i < totalCells; i++) {
-        const cell = document.createElement('div');
-        cell.className = 'cell';
+
+    for (let i = 0; i < totalCells; i += 1) {
+        const cell = document.createElement("div");
+        cell.className = "cell";
         cell.id = `cell-${i}`;
-        // Додаємо обробник кліку для кожної клітинки
-        cell.addEventListener('click', () => {
-            const isActive = cell.classList.contains('active');
-            socket.emit('cell_clicked', { index: i, state: !isActive });
+        cell.addEventListener("click", () => {
+            const isActive = cell.classList.contains("active");
+            socket.emit("cell_clicked", { index: i, state: !isActive });
         });
         gridContainer.appendChild(cell);
     }
 
-    // Етап 9: Сповіщаємо сервер про запуск нового клієнта 
-    socket.emit('announce_launch');
+    socket.emit("announce_launch");
 }
 
-// Викликаємо створення сітки негайно
 createGrid();
 
-// --- 2. ЛОГІКА SOCKET.IO (СИНХРОНІЗАЦІЯ ТА СТАТИСТИКА) ---
-socket.on('grid_update', (data) => {
-    // Оновлення стану клітинок
+socket.on("grid_update", (data) => {
     data.cells.forEach((state, index) => {
         const cell = document.getElementById(`cell-${index}`);
         if (cell) {
-            state ? cell.classList.add('active') : cell.classList.remove('active');
+            cell.classList.toggle("active", Boolean(state));
         }
     });
 
-    // Оновлення статистики
-    document.getElementById('stat-total').textContent = totalCells;
-    document.getElementById('stat-filled').textContent = data.active_count;
-    document.getElementById('stat-percent').textContent = ((data.active_count / totalCells) * 100).toFixed(2);
-    document.getElementById('stat-entropy').textContent = data.entropy || "0.0000";
+    document.getElementById("stat-total").textContent = totalCells;
+    document.getElementById("stat-filled").textContent = data.active_count;
+    document.getElementById("stat-percent").textContent = (
+        (data.active_count / totalCells) *
+        100
+    ).toFixed(2);
+    document.getElementById("stat-entropy").textContent = data.entropy || "0.0000";
 });
 
-// Обробка кнопки "Заповнити все поле"
-document.getElementById('fill-btn').addEventListener('click', () => {
-    socket.emit('fill_all');
+document.getElementById("fill-btn").addEventListener("click", () => {
+    socket.emit("fill_all");
 });
 
-// --- 3. PWA ТА PUSH-СПОТВІЩЕННЯ (ЕТАП 8 ТА 9) ---
+function setExportStatus(status) {
+    const normalizedStatus = exportStates.has(status) ? status : "PENDING";
+    exportStatusNode.textContent = normalizedStatus;
+    exportStatusNode.className = `export-status status-${normalizedStatus.toLowerCase()}`;
+    exportRefreshBtn.disabled = !currentExportStatusUrl;
+}
 
-// Допоміжна функція для ключа
+function getFileName(path) {
+    if (!path) {
+        return "-";
+    }
+    return path.split(/[\\/]/).pop() || path;
+}
+
+function setExportControlsBusy(isBusy) {
+    exportStartBtn.disabled = isBusy;
+    exportRefreshBtn.disabled = isBusy || !currentExportStatusUrl;
+}
+
+function updateExportPanel(data) {
+    const metadata = data.metadata || {};
+    currentExportStatusUrl = data.status_url || currentExportStatusUrl;
+
+    exportTaskIdNode.textContent = data.task_id || "-";
+    exportUpdatedAtNode.textContent = metadata.updated_at || "-";
+    exportArtifactNode.textContent = getFileName(metadata.artifact_path);
+    exportMessageNode.textContent =
+        metadata.error_message ||
+        (data.reused ? "Повторно використано попередній результат" : "-");
+
+    if (data.status === "SUCCESS" && data.download_url) {
+        exportDownloadLink.href = data.download_url;
+        exportDownloadLink.classList.remove("hidden");
+    } else {
+        exportDownloadLink.removeAttribute("href");
+        exportDownloadLink.classList.add("hidden");
+    }
+
+    setExportStatus(data.status);
+}
+
+async function readJsonResponse(response) {
+    try {
+        return await response.json();
+    } catch (error) {
+        return {
+            error: "Некоректна відповідь сервера",
+        };
+    }
+}
+
+async function startExport() {
+    setExportControlsBusy(true);
+    exportMessageNode.textContent = "Запит на запуск...";
+
+    try {
+        const response = await fetch("/api/exports", { method: "POST" });
+        const data = await readJsonResponse(response);
+        if (data.task_id) {
+            updateExportPanel(data);
+        }
+        if (!response.ok) {
+            throw new Error(data.metadata?.error_message || data.error || "Помилка запуску");
+        }
+    } catch (error) {
+        setExportStatus("FAILURE");
+        exportMessageNode.textContent = error.message;
+    } finally {
+        setExportControlsBusy(false);
+    }
+}
+
+async function refreshExportStatus() {
+    if (!currentExportStatusUrl) {
+        return;
+    }
+
+    setExportControlsBusy(true);
+    exportMessageNode.textContent = "Перевірка статусу...";
+
+    try {
+        const response = await fetch(currentExportStatusUrl, { cache: "no-store" });
+        const data = await readJsonResponse(response);
+        if (!response.ok) {
+            throw new Error(data.error || "Помилка перевірки статусу");
+        }
+        updateExportPanel(data);
+    } catch (error) {
+        setExportStatus("FAILURE");
+        exportMessageNode.textContent = error.message;
+    } finally {
+        setExportControlsBusy(false);
+    }
+}
+
+exportStartBtn.addEventListener("click", startExport);
+exportRefreshBtn.addEventListener("click", refreshExportStatus);
+setExportStatus("PENDING");
+
 function urlBase64ToUint8Array(base64String) {
-    const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
-    const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+    const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
+    const base64 = (base64String + padding).replace(/-/g, "+").replace(/_/g, "/");
     const rawData = window.atob(base64);
     const outputArray = new Uint8Array(rawData.length);
-    for (let i = 0; i < rawData.length; ++i) {
+    for (let i = 0; i < rawData.length; i += 1) {
         outputArray[i] = rawData.charCodeAt(i);
     }
     return outputArray;
 }
 
-// Реєстрація Service Worker та оновлення статусів
-if ("serviceWorker" in navigator) {
-    navigator.serviceWorker.register("/service-worker.js").then(async (reg) => {
-        document.getElementById('sw-state').textContent = "Активовано (PWA)";
-        document.getElementById('sw-state').style.color = "#28a745";
-        
-        const sub = await reg.pushManager.getSubscription();
-        updatePushUI(sub);
-    });
+function updateNetworkState() {
+    const net = document.getElementById("network-status");
+    if (navigator.onLine) {
+        net.textContent = "Online";
+        net.style.color = "#168a52";
+    } else {
+        net.textContent = "Offline";
+        net.style.color = "#dc2626";
+    }
 }
 
-// Моніторинг мережі
-window.addEventListener('online', () => {
-    const net = document.getElementById('network-status');
-    net.textContent = "Online";
-    net.style.color = "#28a745";
-});
-window.addEventListener('offline', () => {
-    const net = document.getElementById('network-status');
-    net.textContent = "Offline";
-    net.style.color = "#dc3545";
-});
+if ("serviceWorker" in navigator) {
+    navigator.serviceWorker
+        .register("/service-worker.js")
+        .then(async (reg) => {
+            document.getElementById("sw-state").textContent = "Активовано (PWA)";
+            document.getElementById("sw-state").style.color = "#168a52";
+
+            const sub = await reg.pushManager.getSubscription();
+            updatePushUI(sub);
+        })
+        .catch(() => {
+            document.getElementById("sw-state").textContent = "Помилка";
+            document.getElementById("sw-state").style.color = "#dc2626";
+        });
+}
+
+window.addEventListener("online", updateNetworkState);
+window.addEventListener("offline", updateNetworkState);
+updateNetworkState();
 
 function updatePushUI(subscription) {
     const stateNode = document.getElementById("push-state");
@@ -94,15 +204,14 @@ function updatePushUI(subscription) {
     if (subscription) {
         stateNode.textContent = "Активна";
         btn.textContent = "Вимкнути сповіщення";
-        btn.style.background = "#dc3545";
+        btn.style.background = "#dc2626";
     } else {
         stateNode.textContent = "Відсутня";
         btn.textContent = "Увімкнути сповіщення";
-        btn.style.background = "#007bff";
+        btn.style.background = "#2563eb";
     }
 }
 
-// Логіка кнопки сповіщень
 document.getElementById("push-btn").addEventListener("click", async () => {
     const reg = await navigator.serviceWorker.ready;
     const existingSub = await reg.pushManager.getSubscription();
@@ -113,7 +222,7 @@ document.getElementById("push-btn").addEventListener("click", async () => {
             await fetch("/api/push/unsubscribe", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify(existingSub)
+                body: JSON.stringify(existingSub),
             });
             updatePushUI(null);
         } else {
@@ -122,17 +231,17 @@ document.getElementById("push-btn").addEventListener("click", async () => {
 
             const sub = await reg.pushManager.subscribe({
                 userVisibleOnly: true,
-                applicationServerKey: urlBase64ToUint8Array(publicKey)
+                applicationServerKey: urlBase64ToUint8Array(publicKey),
             });
 
             await fetch("/api/push/subscribe", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify(sub)
+                body: JSON.stringify(sub),
             });
             updatePushUI(sub);
         }
     } catch (err) {
-        console.error("Помилка Push:", err);
+        console.error("Push error:", err);
     }
 });

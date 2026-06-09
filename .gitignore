@@ -1,0 +1,6 @@
+data/export_tasks.json
+data/export_tasks.lock
+exports/*.json
+exports/*.tmp
+celerybeat-schedule*
+*.pyc
