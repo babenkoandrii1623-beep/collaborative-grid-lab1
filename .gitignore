@@ -4,3 +4,5 @@ exports/*.json
 exports/*.tmp
 celerybeat-schedule*
 *.pyc
+
+.venv/
